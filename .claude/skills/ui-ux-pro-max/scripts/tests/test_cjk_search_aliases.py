@@ -18,7 +18,7 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from core import BM25, _normalize, detect_domain, search  # noqa: E402
+from core import BM25, _normalize, detect_domain, search, search_stack  # noqa: E402
 
 
 class TestCjkProductSearchAliases(unittest.TestCase):
@@ -55,6 +55,40 @@ class TestCjkProductSearchAliases(unittest.TestCase):
         self.assertIn("navbar", tokens)
         self.assertNotIn("navigationigation", tokens)
         self.assertNotIn("navigationbar", tokens)
+
+
+class TestFullwidthAsciiSearch(unittest.TestCase):
+    def test_search_preserves_input_and_matches_ascii_results(self):
+        for query, ascii_query, domain in (
+            ("ＥＣサイト", "ECサイト", None),
+            ("アパレルＥCサイト", "アパレルECサイト", "product"),
+            ("＃Ａ１Ｂ２Ｃ３", "#A1B2C3", None),
+            ("#２５６３Ｅｂ", "#2563Eb", "color"),
+            ("Ｍｉｎｉｍａｌ", "Minimal", None),
+            ("ｈｅｒｏ－ｆｅａｔｕｒｅｓ－ｃｔａ", "hero-features-cta", "landing"),
+        ):
+            with self.subTest(query=query):
+                expected = search(ascii_query, domain=domain, diagnostics=True)
+                actual = search(query, domain=domain, diagnostics=True)
+                self.assertEqual(actual, {**expected, "query": query})
+
+    def test_stack_identifier_preserves_input(self):
+        query = "ｕｓｅＥｆｆｅｃｔＥｖｅｎｔ"
+        expected = search_stack("useEffectEvent", "react", diagnostics=True)
+        actual = search_stack(query, "react", diagnostics=True)
+        self.assertEqual(actual, {**expected, "query": query})
+
+    def test_routing_and_mixed_width_boundaries(self):
+        self.assertEqual(detect_domain("ＥＣサイト"), "product")
+        self.assertEqual(detect_domain("＃Ａ１Ｂ２Ｃ３"), "color")
+        self.assertNotEqual(detect_domain("Ｘ＃Ａ１Ｂ２Ｃ３"), "color")
+        for query in ("ｓｐECサイト", "１ＥＣサイト", "＿ECサイト"):
+            with self.subTest(query=query):
+                self.assertNotIn("ecommerce", _normalize(query))
+
+    def test_only_fullwidth_ascii_and_space_are_folded(self):
+        self.assertEqual(_normalize("Ａ１！　①㎏ｶﾅ"), "A1! ①㎏ｶﾅ")
+        self.assertEqual(BM25().tokenize("ｎａｖ　Ｎａｖｂａｒ"), ["navigation", "navbar"])
 
 
 if __name__ == "__main__":

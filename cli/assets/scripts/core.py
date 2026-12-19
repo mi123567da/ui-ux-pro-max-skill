@@ -521,6 +521,9 @@ _SYNONYMS = {
     "minimalista": "minimalism clean",
 }
 
+# Fold only fullwidth ASCII and ideographic space; keep kana and other symbols intact.
+_FULLWIDTH_ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+_FULLWIDTH_ASCII[0x3000] = 0x20
 # Arabic-scoped diacritics (harakat/tashkeel) and tatweel; no-op on non-Arabic text.
 _ARABIC_DIACRITICS_RE = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0640]")
 # Covers BMP CJK ideographs and Japanese kana only; Ext-B+ ideographs fall back to the default \w boundary path.
@@ -551,9 +554,14 @@ _SYNONYM_CANDIDATE_RE = re.compile(
 )
 
 
+def _fold_fullwidth_ascii(text):
+    text = str(text)
+    return text if text.isascii() else text.translate(_FULLWIDTH_ASCII)
+
+
 def _normalize(text):
-    """Apply Arabic diacritic stripping and longest-first synonym substitution at token boundaries."""
-    normalized = _ARABIC_DIACRITICS_RE.sub("", str(text))
+    """Fold ASCII width and strip Arabic diacritics before boundary-aware synonym matching."""
+    normalized = _ARABIC_DIACRITICS_RE.sub("", _fold_fullwidth_ascii(text))
     if not _SYNONYM_CANDIDATE_RE.search(normalized):
         return normalized
     for pattern, canonical in _SYNONYM_RULES:
@@ -1093,6 +1101,9 @@ def search(query, domain=None, max_results=MAX_RESULTS, diagnostics=False, rtl=N
     if not _valid_max_results(max_results):
         return {"error": "max_results must be an integer from 1 to 20", "domain": domain}
     rtl_level = _normalize_rtl_level(rtl, domain)
+    # Exact color and identity lookups bypass tokenization. Echo the original input.
+    original_query = query
+    query = _fold_fullwidth_ascii(query)
     auto_detected = domain is None
     runner_up = None
     style_rows = None
@@ -1168,7 +1179,7 @@ def search(query, domain=None, max_results=MAX_RESULTS, diagnostics=False, rtl=N
 
     out = {
         "domain": domain,
-        "query": query,
+        "query": original_query,
         "file": config["file"],
         "count": len(results),
         "results": results,
@@ -1308,6 +1319,8 @@ def search_stack(query, stack, max_results=MAX_RESULTS, diagnostics=False):
     if not filepath.exists():
         return {"error": f"Stack file not found: {filepath}", "stack": stack}
 
+    original_query = query
+    query = _fold_fullwidth_ascii(query)
     rows = _load_rows_or_empty(filepath)
     row_filter, cache_variant = _stack_row_filter(rows, query, stack)
     threshold = _NO_THRESHOLD if cache_variant == "legacy-only" else _STACK_THRESHOLD
@@ -1326,7 +1339,7 @@ def search_stack(query, stack, max_results=MAX_RESULTS, diagnostics=False):
     out = {
         "domain": "stack",
         "stack": stack,
-        "query": query,
+        "query": original_query,
         "file": STACK_CONFIG[stack]["file"],
         "count": len(results),
         "results": results,

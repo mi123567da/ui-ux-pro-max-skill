@@ -33,6 +33,8 @@
 
 An AI skill that provides design intelligence for building professional UI/UX across multiple platforms and frameworks.
 
+[全角字符检索示例（简体中文）](README.zh-CN.md)
+
 <p align="center">
   <a href="https://uupm.cc">
     <img src="screenshots/website.png" alt="UI UX Pro Max" width="800">
